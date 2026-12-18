@@ -85,7 +85,9 @@ function play(i){
  const c=S.me.hand[i];if(!c)return;
  if(c.cost>S.energy){S.log="Not enough energy for "+c.name+"!";render();return}
  S.energy-=c.cost;S.me.hand.splice(i,1);apply(S.me,S.ai,c);S.last={who:"You",card:c};
- S.log="You played "+c.name+" — "+c.desc+".";
+ S.combo=(S.combo||0)+1;
+ if(S.combo===3){damage(S.ai,3);S.log="🌸 Blossom combo! Three cards in a turn deal 3 bonus damage."}
+ else S.log="You played "+c.name+" — "+c.desc+".";
  if(!checkEnd())render();
 }
 function aiTurn(){
@@ -106,7 +108,7 @@ function aiTurn(){
 function endTurn(){
  if(S.over)return;
  aiTurn();if(S.over)return;
- S.turn++;S.maxEnergy=Math.min(6,2+S.turn);S.energy=S.maxEnergy;
+ S.turn++;S.combo=0;S.maxEnergy=Math.min(6,2+S.turn);S.energy=S.maxEnergy;
  draw(S.me);draw(S.ai);
  S.log="Turn "+S.turn+" — your move. Energy refilled to "+S.energy+".";
  if(!checkEnd())render();
