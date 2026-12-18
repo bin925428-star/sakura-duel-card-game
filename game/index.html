@@ -1,0 +1,155 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sakura Duel — Card Game</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Georgia,serif;background:linear-gradient(180deg,#2b1530,#571f3d 55%,#8a3355);color:#fff;min-height:100vh;overflow:hidden}
+.petal{position:absolute;color:#ffb7d5;opacity:.7;animation:fall linear infinite;pointer-events:none}
+@keyframes fall{to{transform:translateY(110vh) rotate(360deg)}}
+#app{max-width:980px;margin:0 auto;padding:14px;position:relative}
+h1{text-align:center;margin:6px;font-size:34px;color:#ffd7ea;text-shadow:0 2px 12px #000}
+.bar{display:flex;justify-content:space-between;align-items:center;background:rgba(0,0,0,.35);border:1px solid #ff9ec7;border-radius:14px;padding:10px 16px;margin:8px 0;font-size:18px}
+.hp{font-weight:bold}.shield{color:#9fe8ff}.energy{color:#ffe27a}
+#log{text-align:center;min-height:26px;font-size:17px;color:#ffe9f4}
+#table{display:flex;gap:12px;justify-content:center;min-height:150px;align-items:center}
+.played{width:110px;height:150px;border-radius:12px;background:linear-gradient(160deg,#fff0f6,#ffc2dc);color:#571f3d;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:34px;border:3px solid #ff7fb0;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.played small{font-size:14px;font-weight:bold}
+#hand{display:flex;gap:10px;justify-content:center;margin-top:10px}
+.card{width:128px;height:182px;border-radius:14px;background:linear-gradient(165deg,#fff,#ffd7ea 60%,#ff9ec7);color:#571f3d;border:3px solid #fff;cursor:pointer;padding:8px;position:relative;transition:transform .15s;box-shadow:0 8px 20px rgba(0,0,0,.45)}
+.card:hover,.card:focus{transform:translateY(-12px);outline:3px solid #ffe27a}
+.card.disabled{opacity:.45;cursor:not-allowed}
+.cost{position:absolute;top:6px;left:8px;background:#571f3d;color:#ffe27a;border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-weight:bold}
+.icon{font-size:46px;text-align:center;margin-top:22px}.name{text-align:center;font-weight:bold;font-size:16px}
+.desc{text-align:center;font-size:13px;margin-top:4px}.key{text-align:center;color:#8a3355;font-size:12px;margin-top:6px}
+button{background:#ff7fb0;color:#fff;border:2px solid #fff;border-radius:12px;padding:10px 22px;font-size:17px;cursor:pointer;font-family:inherit}
+button:hover{background:#ff5c9e}
+#controls{text-align:center;margin-top:12px}
+.overlay{position:fixed;inset:0;background:rgba(30,8,25,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:5;text-align:center;padding:20px}
+.overlay h2{font-size:52px;color:#ffd7ea;margin:8px}.overlay p{font-size:19px;max-width:620px;line-height:1.5}
+.hidden{display:none!important}
+</style></head><body>
+<div id="app">
+<h1>🌸 Sakura Duel 🌸</h1>
+<div class="bar"><span>🦊 Kitsune AI</span><span class="hp" id="aiHp"></span><span class="shield" id="aiShield"></span><span id="aiHand"></span></div>
+<div id="table"></div>
+<div id="log"></div>
+<div class="bar"><span>🌸 You</span><span class="hp" id="myHp"></span><span class="shield" id="myShield"></span><span class="energy" id="energy"></span><span id="deckInfo"></span></div>
+<div id="hand"></div>
+<div id="controls"><button id="endTurn">End Turn (Space)</button> <button id="restart">Restart (R)</button></div>
+</div>
+<div class="overlay" id="title"><h2>🌸 Sakura Duel 🌸</h2>
+<p>Out-duel the Kitsune under falling cherry blossoms! Both start at 30 HP. Each turn you gain energy (growing to 6) and draw a card. Play attack, heal, shield and draw cards — first to drop the other to 0 HP wins. If the deck runs out, higher HP wins.</p>
+<p>Mouse: click a card. Keyboard: 1–7 play a card, Space ends turn, R restarts.</p>
+<button id="start">Start Duel</button></div>
+<div class="overlay hidden" id="end"><h2 id="endTitle"></h2><p id="endText"></p><button id="again">Play Again (R)</button></div>
+<script>
+"use strict";
+const TYPES=[
+ {name:"Petal Strike",icon:"🌸",cost:1,atk:4,desc:"Deal 4 damage"},
+ {name:"Sakura Blade",icon:"🗡️",cost:2,atk:7,desc:"Deal 7 damage"},
+ {name:"Moonfall",icon:"🌙",cost:3,atk:11,desc:"Deal 11 damage"},
+ {name:"Blossom Heal",icon:"💗",cost:2,heal:8,desc:"Heal 8 HP"},
+ {name:"Petal Shield",icon:"🛡️",cost:1,shield:6,desc:"Gain 6 shield"},
+ {name:"Wind Draw",icon:"🍃",cost:1,draw:2,desc:"Draw 2 cards"},
+ {name:"Foxfire",icon:"🔥",cost:2,atk:5,draw:1,desc:"Deal 5, draw 1"},
+ {name:"Spring Rain",icon:"🌧️",cost:3,heal:6,shield:6,desc:"Heal 6, shield 6"}];
+let S;
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function newDeck(){const d=[];for(let r=0;r<4;r++)for(const t of TYPES)d.push({...t});return shuffle(d)}
+function reset(){
+ S={me:{hp:30,shield:0,hand:[]},ai:{hp:30,shield:0,hand:[]},deck:newDeck(),turn:1,energy:3,maxEnergy:3,over:false,last:null,log:"Your turn — play cards, then End Turn."};
+ for(let i=0;i<5;i++){draw(S.me);draw(S.ai)}
+ render();
+}
+function draw(p){if(S.deck.length&&p.hand.length<7)p.hand.push(S.deck.pop())}
+function damage(p,n){const blocked=Math.min(p.shield,n);p.shield-=blocked;p.hp-=n-blocked}
+function apply(p,foe,c){
+ if(c.atk)damage(foe,c.atk);
+ if(c.heal)p.hp=Math.min(30,p.hp+c.heal);
+ if(c.shield)p.shield+=c.shield;
+ if(c.draw)for(let i=0;i<c.draw;i++)draw(p);
+}
+function checkEnd(){
+ if(S.ai.hp<=0)return end(true,"The Kitsune bows beneath the blossoms. You win the duel!");
+ if(S.me.hp<=0)return end(false,"The Kitsune wins this time. The petals will fall again — rematch?");
+ if(!S.deck.length&&!S.me.hand.length&&!S.ai.hand.length)
+   return S.me.hp>=S.ai.hp?end(true,"Deck exhausted — your HP is higher. Victory!"):end(false,"Deck exhausted — the Kitsune's HP is higher.");
+ return false;
+}
+function end(win,text){
+ S.over=true;
+ document.getElementById("endTitle").textContent=win?"🏆 Victory!":"💔 Defeat";
+ document.getElementById("endText").textContent=text+" Final HP — You: "+Math.max(0,S.me.hp)+" · Kitsune: "+Math.max(0,S.ai.hp)+" · Turns: "+S.turn;
+ document.getElementById("end").classList.remove("hidden");
+ render();return true;
+}
+function play(i){
+ if(S.over)return;
+ const c=S.me.hand[i];if(!c)return;
+ if(c.cost>S.energy){S.log="Not enough energy for "+c.name+"!";render();return}
+ S.energy-=c.cost;S.me.hand.splice(i,1);apply(S.me,S.ai,c);S.last={who:"You",card:c};
+ S.log="You played "+c.name+" — "+c.desc+".";
+ if(!checkEnd())render();
+}
+function aiTurn(){
+ let energy=S.maxEnergy,guard=0;
+ while(guard++<10){
+  // AI: heal when low, else biggest affordable attack, else shield/draw
+  let idx=-1;
+  const afford=S.ai.hand.map((c,i)=>[c,i]).filter(([c])=>c.cost<=energy);
+  if(!afford.length)break;
+  if(S.ai.hp<=12){const h=afford.filter(([c])=>c.heal).sort((a,b)=>b[0].heal-a[0].heal)[0];if(h)idx=h[1]}
+  if(idx<0){const a=afford.filter(([c])=>c.atk).sort((x,y)=>y[0].atk-x[0].atk)[0];if(a)idx=a[1]}
+  if(idx<0)idx=afford[0][1];
+  const c=S.ai.hand.splice(idx,1)[0];energy-=c.cost;apply(S.ai,S.me,c);S.last={who:"Kitsune",card:c};
+  S.log="Kitsune played "+c.name+" — "+c.desc+".";
+  if(checkEnd())return;
+ }
+}
+function endTurn(){
+ if(S.over)return;
+ aiTurn();if(S.over)return;
+ S.turn++;S.maxEnergy=Math.min(6,2+S.turn);S.energy=S.maxEnergy;
+ draw(S.me);draw(S.ai);
+ S.log="Turn "+S.turn+" — your move. Energy refilled to "+S.energy+".";
+ if(!checkEnd())render();
+}
+function render(){
+ document.getElementById("aiHp").textContent="❤️ "+Math.max(0,S.ai.hp)+" HP";
+ document.getElementById("myHp").textContent="❤️ "+Math.max(0,S.me.hp)+" HP";
+ document.getElementById("aiShield").textContent=S.ai.shield?"🛡️ "+S.ai.shield:"";
+ document.getElementById("myShield").textContent=S.me.shield?"🛡️ "+S.me.shield:"";
+ document.getElementById("aiHand").textContent="🂠 × "+S.ai.hand.length;
+ document.getElementById("energy").textContent="⚡ "+S.energy+"/"+S.maxEnergy;
+ document.getElementById("deckInfo").textContent="Deck "+S.deck.length+" · Turn "+S.turn;
+ document.getElementById("log").textContent=S.log;
+ document.getElementById("table").innerHTML=S.last?
+  '<div class="played"><div>'+S.last.card.icon+'</div><small>'+S.last.who+": "+S.last.card.name+"</small><small>"+S.last.card.desc+"</small></div>":
+  '<div style="font-size:40px">🌸 ⚔️ 🦊</div>';
+ const hand=document.getElementById("hand");hand.innerHTML="";
+ S.me.hand.forEach((c,i)=>{
+  const d=document.createElement("div");
+  d.className="card"+(c.cost>S.energy?" disabled":"");d.tabIndex=0;
+  d.innerHTML='<div class="cost">'+c.cost+'</div><div class="icon">'+c.icon+'</div><div class="name">'+c.name+'</div><div class="desc">'+c.desc+'</div><div class="key">key '+(i+1)+"</div>";
+  d.onclick=()=>play(i);
+  d.onkeydown=e=>{if(e.key==="Enter")play(i)};
+  hand.appendChild(d);
+ });
+}
+document.getElementById("endTurn").onclick=endTurn;
+function restart(){document.getElementById("end").classList.add("hidden");document.getElementById("title").classList.add("hidden");reset()}
+document.getElementById("restart").onclick=restart;
+document.getElementById("again").onclick=restart;
+document.getElementById("start").onclick=restart;
+document.addEventListener("keydown",e=>{
+ if(e.key>="1"&&e.key<="7")play(+e.key-1);
+ else if(e.key===" "){e.preventDefault();endTurn()}
+ else if(e.key==="r"||e.key==="R")restart();
+});
+for(let i=0;i<24;i++){const p=document.createElement("div");p.className="petal";p.textContent="🌸";
+ p.style.left=Math.random()*100+"vw";p.style.top=(-5-Math.random()*20)+"vh";
+ p.style.fontSize=(12+Math.random()*18)+"px";p.style.animationDuration=(7+Math.random()*8)+"s";
+ document.body.appendChild(p)}
+reset();
+const demo=new URLSearchParams(location.search).get("demo");
+if(demo==="play"){document.getElementById("title").classList.add("hidden");play(0);S.log="Turn 1 — you struck first! Play more cards or End Turn.";render()}
+if(demo==="win"){document.getElementById("title").classList.add("hidden");S.ai.hp=0;S.me.hp=18;S.turn=6;end(true,"The Kitsune bows beneath the blossoms. You win the duel!")}
+if(demo==="lose"){document.getElementById("title").classList.add("hidden");S.me.hp=0;S.ai.hp=9;S.turn=7;end(false,"The Kitsune wins this time. The petals will fall again — rematch?")}
+</script></body></html>
